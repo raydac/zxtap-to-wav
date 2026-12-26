@@ -2,7 +2,7 @@
 
 ## 1. Implementation Progress
 - CLI and WASM converter of ZX Spectrum TAP files to WAV.
-- Version in sources: 1.1.0; Maven version: 1.1.0.
+- Version in sources: 1.1.1-SNAPSHOT; Maven version: 1.1.1-SNAPSHOT. Published release remains 1.1.0.
 - Tests for `ParseTap` now pass the required consumer argument.
 - TAP block listing uses the header type byte; DATA blocks no longer print a fake type.
 - TAP length is read as unsigned 16-bit.
@@ -32,9 +32,8 @@
 - Maven `golang-run-main` runs `native_main.go` alone and cannot see shared `main.go` symbols.
 
 ## 4. Current Work In Progress
-- Release 1.1.0 artifacts are in `bin/`, built with `mvn clean install -Ppublish` and Go 1.27.5.
-- `wasm/` now contains the matching `zxtap2wav.wasm` from that publish build.
-- Linux amd64 and i386 binaries produce identical WAV output; Windows/macOS/ARM targets compile.
+- Development started on 1.1.1-SNAPSHOT after publishing 1.1.0.
+- Next publish artifacts will be named `zxtap2wav-1.1.1-SNAPSHOT-*`.
 
 ## 5. Known Issues & Limitations
 - Archives with more than one `.tap` file are rejected.

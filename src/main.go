@@ -8,7 +8,7 @@ import (
 )
 
 const __AUTHOR__ = "Igor Maznitsa (https://www.igormaznitsa.com)"
-const __VERSION__ = "1.1.0"
+const __VERSION__ = "1.1.1-SNAPSHOT"
 const __PROJECTURI__ = "https://github.com/raydac/zxtap-to-wav"
 
 func ParseTap(tapReader io.Reader, consumer *func(string)) ([]*zxtape.TapeBlock, error) {
