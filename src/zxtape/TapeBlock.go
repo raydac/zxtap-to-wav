@@ -1,12 +1,13 @@
 package zxtape
 
 import (
-	"fmt"
 	"bytes"
-	"io"
-	"strconv"
+	"errors"
+	"fmt"
 	wav "github.com/raydac/zxtap-wav"
 	zx "github.com/raydac/zxtap-zx"
+	"io"
+	"strconv"
 )
 
 type TapeBlock struct {
@@ -15,45 +16,59 @@ type TapeBlock struct {
 }
 
 func (tb TapeBlock) ToString() string {
-    data := *tb.Data
+	if tb.Data == nil {
+		return " <UNKNOWN>  , ______,  ______, 0 byte(s)"
+	}
 
-    if len(data) < 17 {
-        return fmt.Sprintf(" <UNKNOWN>  , ______,  ______, %d byte(s)", len(data))
-    }
+	data := *tb.Data
 
-    blockFlag := data[0] & 0xFF
-    blockType := data[1] & 0xFF
-    nameBytes := data[2:12]
+	if len(data) < 17 {
+		return fmt.Sprintf(" <UNKNOWN>  , ______,  ______, %d byte(s)", len(data))
+	}
 
-    var result []byte
-    for _, b := range nameBytes {
-        if b < 0x20 || b > 0x7E {
-            result = append(result, '.')
-        } else {
-            result = append(result, b)
-        }
-    }
+	blockFlag := data[0]
+	blockType := data[1]
+	nameBytes := data[2:12]
 
-    var flagStr string
-    switch blockFlag & 0xFF {
-        case 0: flagStr = "HEADER"
-        case 255: flagStr = " DATA "
-        default:
-            flagStr = strconv.Itoa(int(blockFlag) & 0xFF)
-    }
+	var result []byte
+	for _, b := range nameBytes {
+		if b < 0x20 || b > 0x7E {
+			result = append(result, '.')
+		} else {
+			result = append(result, b)
+		}
+	}
 
-    var typeStr string
-    switch blockType & 0xFF {
-        case 0: typeStr = "BASIC"
-        case 1: typeStr = "NUMERIC"
-        case 2: typeStr = "ALPHANUMERIC"
-        case 3: typeStr = "BYTES"
-        default:
-            typeStr = strconv.Itoa(int(blockFlag) & 0xFF)
-    }
+	var flagStr string
+	switch blockFlag {
+	case 0:
+		flagStr = "HEADER"
+	case 255:
+		flagStr = " DATA "
+	default:
+		flagStr = strconv.Itoa(int(blockFlag))
+	}
 
-    name := string(bytes.TrimRight(result, "\x00"))
-    return fmt.Sprintf("\"%s\", %s,  %s, %d byte(s)", name, flagStr, typeStr, len(data))
+	var typeStr string
+	if blockFlag == 0 {
+		switch blockType {
+		case 0:
+			typeStr = "BASIC"
+		case 1:
+			typeStr = "NUMERIC"
+		case 2:
+			typeStr = "ALPHANUMERIC"
+		case 3:
+			typeStr = "BYTES"
+		default:
+			typeStr = strconv.Itoa(int(blockType))
+		}
+	} else {
+		typeStr = "------"
+	}
+
+	name := string(bytes.TrimRight(result, "\x00"))
+	return fmt.Sprintf("\"%s\", %s,  %s, %d byte(s)", name, flagStr, typeStr, len(data))
 }
 
 func writeDataByte(data byte, hi byte, lo byte, writer *bytes.Buffer, freq int) error {
@@ -64,17 +79,15 @@ func writeDataByte(data byte, hi byte, lo byte, writer *bytes.Buffer, freq int) 
 
 	var mask byte = 0x80
 	for mask != 0 {
-		var len int
-		if (data & mask) == 0 {
-			len = PULSELEN_ZERO
-		} else {
-			len = PULSELEN_ONE
+		pulseLen := PULSELEN_ZERO
+		if (data & mask) != 0 {
+			pulseLen = PULSELEN_ONE
 		}
 
-		if err := wav.DoSignal(writer, hi, len, freq); err != nil {
+		if err := wav.DoSignal(writer, hi, pulseLen, freq); err != nil {
 			return err
 		}
-		if err := wav.DoSignal(writer, lo, len, freq); err != nil {
+		if err := wav.DoSignal(writer, lo, pulseLen, freq); err != nil {
 			return err
 		}
 		mask >>= 1
@@ -93,6 +106,10 @@ func (t *TapeBlock) SaveSoundData(amplify bool, soundBuffer *bytes.Buffer, freq 
 	)
 
 	var err error
+
+	if t.Data == nil || len(*t.Data) == 0 {
+		return fmt.Errorf("tape block has empty data")
+	}
 
 	var pilotImpulses int
 	if (*t.Data)[0] < 128 {
@@ -162,27 +179,49 @@ func ReadTapeBlock(reader io.Reader) (*TapeBlock, error) {
 
 	length, err = zx.ReadZxShort(reader)
 	if err != nil {
+		if errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, fmt.Errorf("truncated TAP file")
+		}
 		return nil, err
 	}
 
-    if length == 0 {
-        return nil, nil
-    }
+	if length == 0 {
+		return nil, nil
+	}
 
-    if length < 0 || length > 0xFFFF {
-        return nil,  fmt.Errorf("wrong tape block length, may be non-tape format: %d", length)
-    }
+	if length < 2 || length > 0xFFFF {
+		return nil, fmt.Errorf("wrong tape block length, may be non-tape format: %d", length)
+	}
 
-    var data []byte
-	data, err = zx.ReadZxArray(reader, length - 1)
+	var data []byte
+	data, err = zx.ReadZxArray(reader, length-1)
 	if err != nil {
-		return nil, err
+		return nil, truncatedTapError(err)
 	}
 
 	checksum, err = zx.ReadZxByte(reader)
 	if err != nil {
-		return nil, err
+		return nil, truncatedTapError(err)
+	}
+
+	if checksumOf(data) != checksum {
+		return nil, fmt.Errorf("tape block checksum mismatch")
 	}
 
 	return &TapeBlock{&data, checksum}, nil
+}
+
+func checksumOf(data []byte) byte {
+	var checksum byte
+	for _, value := range data {
+		checksum ^= value
+	}
+	return checksum
+}
+
+func truncatedTapError(err error) error {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return fmt.Errorf("truncated TAP file")
+	}
+	return err
 }

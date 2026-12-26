@@ -3,6 +3,7 @@ package wav
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"io"
 )
 
@@ -42,6 +43,19 @@ func writeObj(writer io.Writer, obj interface{}) error {
 }
 
 func WriteWav(writer io.Writer, freq int, sndData *[]byte) error {
+	if writer == nil {
+		return fmt.Errorf("WAV writer is missing")
+	}
+	if sndData == nil {
+		return fmt.Errorf("WAV sound data is missing")
+	}
+	if freq <= 0 {
+		return fmt.Errorf("WAV frequency must be positive")
+	}
+	if uint64(len(*sndData))+36 > uint64(^uint32(0)) {
+		return fmt.Errorf("WAV sound data is too large")
+	}
+
 	if err := writeHeader(writer, uint32(36+len(*sndData))); err != nil {
 		return err
 	}
@@ -85,6 +99,16 @@ func round(val float64) int64 {
 }
 
 func DoSignal(buffer *bytes.Buffer, signalLevel byte, clks int, freq int) error {
+	if buffer == nil {
+		return fmt.Errorf("sound buffer is missing")
+	}
+	if freq <= 0 {
+		return fmt.Errorf("WAV frequency must be positive")
+	}
+	if clks < 0 {
+		return fmt.Errorf("signal length must be non-negative")
+	}
+
 	var sampleNanosec float64 = float64(1000000000) / float64(freq)
 	var cpuClkNanosec float64 = 286
 

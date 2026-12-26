@@ -118,8 +118,8 @@
     </div>
 
     <div class="form-group">
-        <label for="fileInput">Choose TAP File:</label>
-        <input type="file" id="fileInput" accept=".tap">
+        <label for="fileInput">Choose TAP or TAP.ZIP File:</label>
+        <input type="file" id="fileInput" accept=".tap,.zip,.tap.zip">
     </div>
 
     <div class="form-group">
@@ -210,8 +210,8 @@
             return;
         }
 
-        if (gap < 0) {
-            showResult('Gap must be a positive number', 'error');
+        if (!Number.isFinite(gap) || gap < 0) {
+            showResult('Gap must be a non-negative number', 'error');
             return;
         }
 
@@ -252,9 +252,8 @@
             // Create WAV file and download
             const blob = new Blob([result.data], { type: 'audio/wav' });
 
-            // Generate filename: replace .tap extension with .wav
             const originalName = file.name;
-            const wavFileName = originalName.replace(/\.(tap|TAP)$/i, '.wav');
+            const wavFileName = originalName.replace(/\.(tap\.zip|tap|zip)$/i, '.wav');
 
             // Create download link
             const url = URL.createObjectURL(blob);

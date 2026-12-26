@@ -1,0 +1,62 @@
+# Current Project Notes
+
+## 1. Implementation Progress
+- CLI and WASM converter of ZX Spectrum TAP files to WAV.
+- Version in sources: 1.1.0; Maven version: 1.1.0.
+- Tests for `ParseTap` now pass the required consumer argument.
+- TAP block listing uses the header type byte; DATA blocks no longer print a fake type.
+- TAP length is read as unsigned 16-bit.
+- Empty TAP blocks are rejected instead of panicking during WAV generation.
+- `.tap.zip` archives are decoded in memory for CLI and WASM.
+- Invalid TAP/ZIP input is rejected with a clear error: empty data, truncated files, checksum mismatch, too-short blocks, corrupt ZIP.
+- WASM conversion validates argument types, rejects NaN/Inf/non-integer numbers, and recovers panics into an error result.
+- Unit tests include Gauntlet fixtures in `src/testdata`: `GAUNTDDN.TAP` and `Gauntlet-TheDeeperDungeons.tap.zip`.
+- Publish copies `bin/${base.target.name}-js.wasm` to `wasm/zxtap2wav.wasm` and refreshes `wasm/wasm_exec.js` from the Go SDK via `copy-rename-maven-plugin`.
+
+## 2. Architecture & Technical Discoveries
+- Shared conversion logic lives in `src/main.go`; native CLI is `src/native_main.go`; WASM entry is `src/wasm_main.go`.
+- Local modules: `src/zx`, `src/zxtape`, `src/wav`, wired by replace directives in `src/go.mod`.
+- Maven copies `src` into `.build` during `process-resources`; edit `src`, not `.build`.
+- ZIP detection uses PK magic bytes so WASM can accept archives without relying on a filename.
+- CLI default WAV names accept both `/` and `\` path separators.
+- A `.tap.zip` is expected to contain one `.tap` member; screenshots and `__MACOSX` entries are ignored.
+- Default WAV name for `game.tap.zip` is `game.wav`.
+- Uncompressed TAP payload from ZIP is capped at 16 MiB.
+- `wasm/index.html` loads `./zxtap2wav.wasm`; the publish profile writes that unversioned file after the js/wasm build.
+- Since Go 1.24, `wasm_exec.js` lives in `$(go env GOROOT)/lib/wasm/`, not `misc/wasm/`. Go 1.26.0 through 1.27.5 ship the same `wasm_exec.js`.
+- JS/WASM glue is still `new Go()`, `go.importObject`, `go.run(instance)`, and `ProcessTapArray(Uint8Array, bool, int, bool, int)` returning `{data, error}`.
+
+## 3. Technical Debt & Refactoring
+- `ParseTap` / `PrepareWav` still take `*func(string)` consumers; a plain function value would be simpler.
+- `src/zxtape/go.mod` has no local replace directives, so tests should be run from `src` via the main module.
+- Maven `golang-run-main` runs `native_main.go` alone and cannot see shared `main.go` symbols.
+
+## 4. Current Work In Progress
+- Release 1.1.0 artifacts are in `bin/`, built with `mvn clean install -Ppublish` and Go 1.27.5.
+- `wasm/` now contains the matching `zxtap2wav.wasm` from that publish build.
+- Linux amd64 and i386 binaries produce identical WAV output; Windows/macOS/ARM targets compile.
+
+## 5. Known Issues & Limitations
+- Archives with more than one `.tap` file are rejected.
+- Encrypted ZIP members are not supported.
+- WAV size text is integer kilobytes, so files under 1 KiB show `0 Kb`.
+- TAP checksums are verified; a dump with a wrong checksum is rejected.
+
+## 6. Open Questions & Pending Decisions
+- None.
+
+## 7. Useful References
+- Build: `mvn clean install -Ppublish`
+- Native tests: `cd src && go test ./... && go test github.com/raydac/zxtap-zxtape`
+- Convert: `zxtap2wav -i game.tap` or `zxtap2wav -i game.tap.zip`
+- Online UI sources: `wasm/index.html`
+- Publish copies latest WASM into `wasm/zxtap2wav.wasm`
+- Go 1.27.5 `wasm_exec.js`: `$(go env GOROOT)/lib/wasm/wasm_exec.js`
+
+## 8. User Advice and Recommendations
+- Support TAP files packed as `...tap.zip` and decode them in memory.
+- Check Go code for errors and fix them.
+- Wrong or damaged TAP/ZIP input should fail cleanly instead of producing a WAV or panicking.
+- For Maven builds in this project, use `mvn`.
+- Gauntlet TAP/ZIP files from Downloads were added as unit-test fixtures.
+- Publish should copy the WASM result into `wasm/` and keep that folder on the latest version.

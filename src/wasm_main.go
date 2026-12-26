@@ -4,81 +4,81 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	wav "github.com/raydac/zxtap-wav"
+	"math"
 	"strconv"
 	"syscall/js"
 )
 
-func ProcessTapArray(this js.Value, args []js.Value) interface{} {
+func ProcessTapArray(this js.Value, args []js.Value) (result interface{}) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			result = wasmResult(nil, fmt.Sprintf("invalid conversion input: %v", recovered))
+		}
+	}()
+
 	if len(args) < 5 {
-		return js.ValueOf(map[string]interface{}{
-			"data":  nil,
-			"error": "missing arguments",
-		})
+		return wasmResult(nil, "missing arguments")
 	}
 
-	src := args[0]
-
-	if src.Type() != js.TypeObject {
-		return js.ValueOf(map[string]interface{}{
-			"data":  nil,
-			"error": "first argument must be Uint8Array",
-		})
+	data, err := readTapBytes(args[0])
+	if err != nil {
+		return wasmResult(nil, err.Error())
 	}
 
 	consoleOutput := func(s string) {
 		js.Global().Get("console").Call("log", s)
 	}
 
-	length := src.Get("length").Int()
-	data := make([]byte, length)
-	js.CopyBytesToGo(data, src)
-
 	consoleOutput("Received " + strconv.Itoa(len(data)) + " bytes")
 
-	amplify := args[1].Bool()
-	gapBetweenFiles := args[2].Int()
-	if gapBetweenFiles < 0 {
-		return js.ValueOf(map[string]interface{}{
-			"data":  nil,
-			"error": "gap between files must be non-negative",
-		})
+	amplify, err := readBoolArg(args[1], "amplify")
+	if err != nil {
+		return wasmResult(nil, err.Error())
 	}
-	silenceOnStart := args[3].Bool()
-	freq := args[4].Int()
-	if freq < 0 {
-		return js.ValueOf(map[string]interface{}{
-			"data":  nil,
-			"error": "frequency must be non-negative",
-		})
+	gapBetweenFiles, err := readIntArg(args[2], "gap between files")
+	if err != nil {
+		return wasmResult(nil, err.Error())
+	}
+	if gapBetweenFiles < 0 {
+		return wasmResult(nil, "gap between files must be non-negative")
+	}
+	silenceOnStart, err := readBoolArg(args[3], "silence on start")
+	if err != nil {
+		return wasmResult(nil, err.Error())
+	}
+	freq, err := readIntArg(args[4], "frequency")
+	if err != nil {
+		return wasmResult(nil, err.Error())
+	}
+	if freq < 11025 {
+		return wasmResult(nil, "frequency must be >= 11025 Hz")
 	}
 
-	parsedTape, err := ParseTap(BytesToReader(data), &consoleOutput)
+	tapData, err := ExtractTapPayload(data)
 	if err != nil {
-		return js.ValueOf(map[string]interface{}{
-			"data":  nil,
-			"error": "error during parse tap data: " + err.Error(),
-		})
+		return wasmResult(nil, "error during extract tap data: "+err.Error())
+	}
+
+	parsedTape, err := ParseTap(BytesToReader(tapData), &consoleOutput)
+	if err != nil {
+		return wasmResult(nil, "error during parse tap data: "+err.Error())
+	}
+	if len(parsedTape) == 0 {
+		return wasmResult(nil, "TAP file contains no data blocks")
 	}
 	consoleOutput("Tap parsed to " + strconv.Itoa(len(parsedTape)) + " part(s)")
 	consoleOutput("Making WAV " + strconv.Itoa(freq) + "Hz")
 
-	var wavData, errPrepare = PrepareWav(parsedTape, amplify, gapBetweenFiles, silenceOnStart, freq, &consoleOutput)
-
+	wavData, errPrepare := PrepareWav(parsedTape, amplify, gapBetweenFiles, silenceOnStart, freq, &consoleOutput)
 	if errPrepare != nil {
-		return js.ValueOf(map[string]interface{}{
-			"data":  nil,
-			"error": "error during prepare wav :" + errPrepare.Error(),
-		})
+		return wasmResult(nil, "error during prepare wav: "+errPrepare.Error())
 	}
 
 	var buf bytes.Buffer
-	writeWavError := wav.WriteWav(&buf, freq, &wavData)
-	if writeWavError != nil {
-		return js.ValueOf(map[string]interface{}{
-			"data":  nil,
-			"error": "error during form wav data : " + writeWavError.Error(),
-		})
+	if err := wav.WriteWav(&buf, freq, &wavData); err != nil {
+		return wasmResult(nil, "error during form wav data: "+err.Error())
 	}
 	resultWavData := buf.Bytes()
 
@@ -89,10 +89,54 @@ func ProcessTapArray(this js.Value, args []js.Value) interface{} {
 
 	consoleOutput("Converted into Uint8Array " + strconv.Itoa(uint8Array.Get("length").Int()) + " bytes")
 
+	return wasmResult(uint8Array, nil)
+}
+
+func wasmResult(data interface{}, err interface{}) interface{} {
 	return js.ValueOf(map[string]interface{}{
-		"data":  uint8Array,
-		"error": nil,
+		"data":  data,
+		"error": err,
 	})
+}
+
+func readTapBytes(src js.Value) ([]byte, error) {
+	if src.Type() != js.TypeObject || src.IsNull() || src.IsUndefined() {
+		return nil, fmt.Errorf("first argument must be Uint8Array")
+	}
+	if src.Get("byteLength").Type() != js.TypeNumber || src.Get("length").Type() != js.TypeNumber {
+		return nil, fmt.Errorf("first argument must be Uint8Array")
+	}
+
+	length := src.Get("byteLength").Int()
+	if length < 0 {
+		return nil, fmt.Errorf("TAP data length is invalid")
+	}
+
+	data := make([]byte, length)
+	js.CopyBytesToGo(data, src)
+	return data, nil
+}
+
+func readBoolArg(value js.Value, name string) (bool, error) {
+	if value.Type() != js.TypeBoolean {
+		return false, fmt.Errorf("%s must be a boolean", name)
+	}
+	return value.Bool(), nil
+}
+
+func readIntArg(value js.Value, name string) (int, error) {
+	if value.Type() != js.TypeNumber {
+		return 0, fmt.Errorf("%s must be a number", name)
+	}
+
+	number := value.Float()
+	if math.IsNaN(number) || math.IsInf(number, 0) {
+		return 0, fmt.Errorf("%s must be a finite number", name)
+	}
+	if number != math.Trunc(number) {
+		return 0, fmt.Errorf("%s must be an integer", name)
+	}
+	return int(number), nil
 }
 
 func main() {

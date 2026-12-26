@@ -25,3 +25,6 @@ bin
 /.build/main_test.go
 /.build/native_main.go
 /.build/wasm_main.go
+/.build/native_main_test.go
+/.build/tap_payload.go
+/wasm/zxtap2wav.wasm

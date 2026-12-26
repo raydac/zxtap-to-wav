@@ -2,12 +2,13 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	zxtape "github.com/raydac/zxtap-zxtape"
 	"io"
 )
 
 const __AUTHOR__ = "Igor Maznitsa (https://www.igormaznitsa.com)"
-const __VERSION__ = "1.0.7"
+const __VERSION__ = "1.1.0"
 const __PROJECTURI__ = "https://github.com/raydac/zxtap-to-wav"
 
 func ParseTap(tapReader io.Reader, consumer *func(string)) ([]*zxtape.TapeBlock, error) {
@@ -39,13 +40,20 @@ func BytesToReader(data []byte) io.Reader {
 }
 
 func PrepareWav(tape []*zxtape.TapeBlock, amplify bool, gapBetweenFiles int, silenceOnStart bool, freq int, consumer *func(string)) ([]byte, error) {
+	if freq < 11025 {
+		return nil, fmt.Errorf("WAV frequency must be >= 11025 Hz")
+	}
+	if gapBetweenFiles < 0 {
+		return nil, fmt.Errorf("gap between files must be non-negative")
+	}
+
 	var soundBuffer bytes.Buffer
 
 	if consumer != nil && *consumer != nil {
 		(*consumer)("Detected data blocks : ")
 	}
 
-	for index, tape := range tape {
+	for index, block := range tape {
 		if index > 0 || silenceOnStart {
 			for i := 0; i < gapBetweenFiles; i++ {
 				if consumer != nil && *consumer != nil {
@@ -57,16 +65,20 @@ func PrepareWav(tape []*zxtape.TapeBlock, amplify bool, gapBetweenFiles int, sil
 			}
 		}
 
-		err := tape.SaveSoundData(amplify, &soundBuffer, freq)
+		if block == nil || block.Data == nil || len(*block.Data) == 0 {
+			return nil, fmt.Errorf("tape block %d has empty data", index)
+		}
+
+		err := block.SaveSoundData(amplify, &soundBuffer, freq)
 		if err != nil {
 			return nil, err
 		}
 
 		var label string
 
-		if (*tape.Data)[0] < 128 {
-			if len(*tape.Data) == 18 {
-				switch (*tape.Data)[1] {
+		if (*block.Data)[0] < 128 {
+			if len(*block.Data) == 18 {
+				switch (*block.Data)[1] {
 				case 0:
 					label = "P"
 				case 1:
@@ -75,7 +87,7 @@ func PrepareWav(tape []*zxtape.TapeBlock, amplify bool, gapBetweenFiles int, sil
 					label = "A"
 				case 3:
 					{
-						if (*tape.Data)[12] == 0x00 && (*tape.Data)[13] == 0x1B && (*tape.Data)[14] == 0x00 && (*tape.Data)[15] == 0x40 {
+						if (*block.Data)[12] == 0x00 && (*block.Data)[13] == 0x1B && (*block.Data)[14] == 0x00 && (*block.Data)[15] == 0x40 {
 							label = "$"
 						} else {
 							label = "C"

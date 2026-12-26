@@ -4,20 +4,22 @@
 
     <groupId>com.igormaznitsa</groupId>
     <artifactId>zxtap-to-wav</artifactId>
-    <version>1.0.7-SNAPSHOT</version>
+    <version>1.1.0</version>
     <packaging>pom</packaging>
 
     <name>ZX TAP to WAV</name>
     <description>Converter of ZX TAP files into WAV files</description>
 
     <properties>
-        <base.target.name>zxtap2wav-1.0.7</base.target.name>
+        <base.target.name>zxtap2wav-1.1.0</base.target.name>
         <gosdk.wrapper.version>1.1.2</gosdk.wrapper.version>
-        <golang.sdk>1.25.5</golang.sdk>
+        <golang.sdk>1.27.5</golang.sdk>
 
         <go.target.folder>${project.basedir}${file.separator}bin</go.target.folder>
         <go.source.folder>${project.basedir}${file.separator}src</go.source.folder>
         <go.target.temp.build>${project.basedir}${file.separator}.build</go.target.temp.build>
+        <go.wasm.folder>${project.basedir}${file.separator}wasm</go.wasm.folder>
+        <go.wasm.web.name>zxtap2wav.wasm</go.wasm.web.name>
 
         <maven.install.skip>true</maven.install.skip>
         <maven.deploy.skip>true</maven.deploy.skip>
@@ -269,6 +271,43 @@
                                         <arg>-o</arg>
                                         <arg>${go.target.folder}/${base.target.name}-js.wasm</arg>
                                     </args>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>export-go-sdk-path</id>
+                                <goals>
+                                    <goal>cache-sdk</goal>
+                                </goals>
+                                <phase>initialize</phase>
+                                <configuration>
+                                    <propertyGoSdkPath>go.sdk.path</propertyGoSdkPath>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>com.coderplus.maven.plugins</groupId>
+                        <artifactId>copy-rename-maven-plugin</artifactId>
+                        <version>1.0.1</version>
+                        <executions>
+                            <execution>
+                                <id>copy-latest-wasm-web-files</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>copy</goal>
+                                </goals>
+                                <configuration>
+                                    <overWrite>true</overWrite>
+                                    <fileSets>
+                                        <fileSet>
+                                            <sourceFile>${go.target.folder}/${base.target.name}-js.wasm</sourceFile>
+                                            <destinationFile>${go.wasm.folder}/${go.wasm.web.name}</destinationFile>
+                                        </fileSet>
+                                        <fileSet>
+                                            <sourceFile>${go.sdk.path}/lib/wasm/wasm_exec.js</sourceFile>
+                                            <destinationFile>${go.wasm.folder}/wasm_exec.js</destinationFile>
+                                        </fileSet>
+                                    </fileSets>
                                 </configuration>
                             </execution>
                         </executions>
