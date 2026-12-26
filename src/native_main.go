@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bytes"
 	"flag"
 	"fmt"
 	wav "github.com/raydac/zxtap-wav"
@@ -52,19 +51,12 @@ func loadTapFile(filePath string, consumer *func(string)) ([]*zxtape.TapeBlock, 
 		return nil, err
 	}
 
-	tapData, err := ExtractTapPayload(data)
+	payloads, err := ExtractTapPayloads(data)
 	if err != nil {
 		return nil, err
 	}
 
-	blocks, err := ParseTap(bytes.NewReader(tapData), consumer)
-	if err != nil {
-		return nil, err
-	}
-	if len(blocks) == 0 {
-		return nil, fmt.Errorf("TAP file contains no data blocks")
-	}
-	return blocks, nil
+	return ParseTapPayloads(payloads, consumer)
 }
 
 func saveWav(tape []*zxtape.TapeBlock, filePath string, freq int, consumer *func(string)) error {

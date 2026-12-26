@@ -8,6 +8,7 @@
 - TAP length is read as unsigned 16-bit.
 - Empty TAP blocks are rejected instead of panicking during WAV generation.
 - `.tap.zip` archives are decoded in memory for CLI and WASM.
+- A ZIP with several TAP files is sorted alphabetically by entry name and encoded one TAP after another into a single WAV.
 - Invalid TAP/ZIP input is rejected with a clear error: empty data, truncated files, checksum mismatch, too-short blocks, corrupt ZIP.
 - WASM conversion validates argument types, rejects NaN/Inf/non-integer numbers, and recovers panics into an error result.
 - Unit tests include Gauntlet fixtures in `src/testdata`: `GAUNTDDN.TAP` and `Gauntlet-TheDeeperDungeons.tap.zip`.
@@ -19,7 +20,8 @@
 - Maven copies `src` into `.build` during `process-resources`; edit `src`, not `.build`.
 - ZIP detection uses PK magic bytes so WASM can accept archives without relying on a filename.
 - CLI default WAV names accept both `/` and `\` path separators.
-- A `.tap.zip` is expected to contain one `.tap` member; screenshots and `__MACOSX` entries are ignored.
+- ZIP TAP members are sorted case-insensitively by entry name; screenshots and `__MACOSX` entries are ignored.
+- Each TAP in a multi-TAP ZIP is parsed separately, then all blocks are written into one WAV with the usual gap between blocks.
 - Default WAV name for `game.tap.zip` is `game.wav`.
 - Uncompressed TAP payload from ZIP is capped at 16 MiB.
 - `wasm/index.html` loads `./zxtap2wav.wasm`; the publish profile writes that unversioned file after the js/wasm build.
@@ -36,7 +38,7 @@
 - Next publish artifacts will be named `zxtap2wav-1.1.1-SNAPSHOT-*`.
 
 ## 5. Known Issues & Limitations
-- Archives with more than one `.tap` file are rejected.
+- If one TAP inside a multi-TAP ZIP is invalid, the whole conversion fails and no WAV is written.
 - Encrypted ZIP members are not supported.
 - WAV size text is integer kilobytes, so files under 1 KiB show `0 Kb`.
 - TAP checksums are verified; a dump with a wrong checksum is rejected.
@@ -56,6 +58,7 @@
 - Support TAP files packed as `...tap.zip` and decode them in memory.
 - Check Go code for errors and fix them.
 - Wrong or damaged TAP/ZIP input should fail cleanly instead of producing a WAV or panicking.
+- If a ZIP contains several TAP files, list them ABC-sorted by name and encode them one by one into a single WAV.
 - For Maven builds in this project, use `mvn`.
 - Gauntlet TAP/ZIP files from Downloads were added as unit-test fixtures.
 - Publish should copy the WASM result into `wasm/` and keep that folder on the latest version.

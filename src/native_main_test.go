@@ -4,6 +4,8 @@ package main
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -42,5 +44,28 @@ func TestLoadGauntletTapAndZip(t *testing.T) {
 	}
 	if !bytes.Equal(*tapBlocks[0].Data, *zipBlocks[0].Data) {
 		t.Fatal("Gauntlet TAP and ZIP first blocks differ")
+	}
+}
+
+func TestLoadSeveralTapFilesFromZip(t *testing.T) {
+	archive := mustZip(t, map[string][]byte{
+		"zeta.tap":  tapBlock(0xFF, 9, 8, 7),
+		"Alpha.tap": tapBlock(0xFF, 1, 2, 3),
+	})
+
+	zipPath := filepath.Join(t.TempDir(), "multi.tap.zip")
+	if err := os.WriteFile(zipPath, archive, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	blocks, err := loadTapFile(zipPath, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blocks) != 2 {
+		t.Fatalf("unexpected combined block count: %d", len(blocks))
+	}
+	if !bytes.Equal(*blocks[0].Data, []byte{0xFF, 1, 2, 3}) {
+		t.Fatalf("CLI load did not start with Alpha.tap: %v", *blocks[0].Data)
 	}
 }

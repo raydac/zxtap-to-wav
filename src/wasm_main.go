@@ -56,17 +56,14 @@ func ProcessTapArray(this js.Value, args []js.Value) (result interface{}) {
 		return wasmResult(nil, "frequency must be >= 11025 Hz")
 	}
 
-	tapData, err := ExtractTapPayload(data)
+	payloads, err := ExtractTapPayloads(data)
 	if err != nil {
 		return wasmResult(nil, "error during extract tap data: "+err.Error())
 	}
 
-	parsedTape, err := ParseTap(BytesToReader(tapData), &consoleOutput)
+	parsedTape, err := ParseTapPayloads(payloads, &consoleOutput)
 	if err != nil {
 		return wasmResult(nil, "error during parse tap data: "+err.Error())
-	}
-	if len(parsedTape) == 0 {
-		return wasmResult(nil, "TAP file contains no data blocks")
 	}
 	consoleOutput("Tap parsed to " + strconv.Itoa(len(parsedTape)) + " part(s)")
 	consoleOutput("Making WAV " + strconv.Itoa(freq) + "Hz")

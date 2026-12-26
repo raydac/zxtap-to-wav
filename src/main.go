@@ -11,6 +11,35 @@ const __AUTHOR__ = "Igor Maznitsa (https://www.igormaznitsa.com)"
 const __VERSION__ = "1.1.1-SNAPSHOT"
 const __PROJECTURI__ = "https://github.com/raydac/zxtap-to-wav"
 
+func ParseTapPayloads(payloads []TapPayload, consumer *func(string)) ([]*zxtape.TapeBlock, error) {
+	if len(payloads) == 0 {
+		return nil, fmt.Errorf("TAP file contains no data blocks")
+	}
+
+	var result []*zxtape.TapeBlock
+	for _, payload := range payloads {
+		if payload.Name != "" && consumer != nil && *consumer != nil {
+			(*consumer)(payload.Name)
+		}
+
+		blocks, err := ParseTap(BytesToReader(payload.Data), consumer)
+		if err != nil {
+			if payload.Name != "" {
+				return nil, fmt.Errorf("%s: %w", payload.Name, err)
+			}
+			return nil, err
+		}
+		if len(blocks) == 0 {
+			if payload.Name != "" {
+				return nil, fmt.Errorf("TAP file %s contains no data blocks", payload.Name)
+			}
+			return nil, fmt.Errorf("TAP file contains no data blocks")
+		}
+		result = append(result, blocks...)
+	}
+	return result, nil
+}
+
 func ParseTap(tapReader io.Reader, consumer *func(string)) ([]*zxtape.TapeBlock, error) {
 	var result []*zxtape.TapeBlock
 

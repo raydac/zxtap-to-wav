@@ -15,6 +15,30 @@ func validTestTap() []byte {
 	return []byte{7, 0, 1, 2, 3, 4, 5, 6, 7, 4, 0, 3, 5, 6, 0}
 }
 
+func tapBlock(data ...byte) []byte {
+	var checksum byte
+	for _, value := range data {
+		checksum ^= value
+	}
+	length := len(data) + 1
+	block := []byte{byte(length), byte(length >> 8)}
+	block = append(block, data...)
+	return append(block, checksum)
+}
+
+func singleTapPayload(t *testing.T, data []byte) []byte {
+	t.Helper()
+
+	payloads, err := ExtractTapPayloads(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(payloads) != 1 {
+		t.Fatalf("expected one TAP payload, got %d", len(payloads))
+	}
+	return payloads[0].Data
+}
+
 func TestParseTap(t *testing.T) {
 	blocks, err := ParseTap(bytes.NewReader(validTestTap()), nil)
 	if err != nil {
@@ -57,24 +81,24 @@ func TestParseGauntletTap(t *testing.T) {
 	}
 }
 
-func TestExtractTapPayloadKeepsRawTap(t *testing.T) {
+func TestExtractTapPayloadsKeepsRawTap(t *testing.T) {
 	raw := validTestTap()
-	payload, err := ExtractTapPayload(raw)
+	payloads, err := ExtractTapPayloads(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(payload, raw) {
-		t.Fatalf("raw TAP payload changed: %v", payload)
+	if len(payloads) != 1 || !bytes.Equal(payloads[0].Data, raw) {
+		t.Fatalf("raw TAP payload changed: %+v", payloads)
 	}
 }
 
-func TestExtractTapPayloadRejectsEmptyData(t *testing.T) {
-	if _, err := ExtractTapPayload(nil); err == nil {
+func TestExtractTapPayloadsRejectsEmptyData(t *testing.T) {
+	if _, err := ExtractTapPayloads(nil); err == nil {
 		t.Fatal("expected error for empty TAP data")
 	}
 }
 
-func TestExtractTapPayloadFromTapZip(t *testing.T) {
+func TestExtractTapPayloadsFromTapZip(t *testing.T) {
 	raw := validTestTap()
 	archive := mustZip(t, map[string][]byte{
 		"game.tap":            raw,
@@ -82,10 +106,7 @@ func TestExtractTapPayloadFromTapZip(t *testing.T) {
 		"__MACOSX/._game.tap": []byte("appledouble"),
 	})
 
-	payload, err := ExtractTapPayload(archive)
-	if err != nil {
-		t.Fatal(err)
-	}
+	payload := singleTapPayload(t, archive)
 	if !bytes.Equal(payload, raw) {
 		t.Fatalf("extracted TAP does not match original")
 	}
@@ -101,10 +122,7 @@ func TestExtractTapPayloadFromTapZip(t *testing.T) {
 
 func TestExtractGauntletTapZipMatchesRawTap(t *testing.T) {
 	raw := readTestdata(t, "GAUNTDDN.TAP")
-	payload, err := ExtractTapPayload(readTestdata(t, "Gauntlet-TheDeeperDungeons.tap.zip"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	payload := singleTapPayload(t, readTestdata(t, "Gauntlet-TheDeeperDungeons.tap.zip"))
 	if !bytes.Equal(payload, raw) {
 		t.Fatal("Gauntlet ZIP payload does not match GAUNTDDN.TAP")
 	}
@@ -118,61 +136,104 @@ func TestExtractGauntletTapZipMatchesRawTap(t *testing.T) {
 	}
 }
 
-func TestExtractTapPayloadFromNestedTapWithSpace(t *testing.T) {
+func TestExtractTapPayloadsFromNestedTapWithSpace(t *testing.T) {
 	raw := validTestTap()
 	archive := mustZip(t, map[string][]byte{
 		"GAMES/Moley Christmas.tap": raw,
 		"GAMES/readme.txt":          []byte("info"),
 	})
 
-	payload, err := ExtractTapPayload(archive)
-	if err != nil {
-		t.Fatal(err)
-	}
+	payload := singleTapPayload(t, archive)
 	if !bytes.Equal(payload, raw) {
 		t.Fatal("nested TAP with space was not extracted")
 	}
 }
 
-func TestExtractTapPayloadUsesSingleFileWithoutTapExtension(t *testing.T) {
+func TestExtractTapPayloadsUsesSingleFileWithoutTapExtension(t *testing.T) {
 	raw := validTestTap()
 	archive := mustZip(t, map[string][]byte{
 		"game.bin": raw,
 	})
 
-	payload, err := ExtractTapPayload(archive)
-	if err != nil {
-		t.Fatal(err)
-	}
+	payload := singleTapPayload(t, archive)
 	if !bytes.Equal(payload, raw) {
 		t.Fatal("single ZIP member was not used as TAP payload")
 	}
 }
 
-func TestExtractTapPayloadRejectsSeveralTapFiles(t *testing.T) {
+func TestExtractTapPayloadsSortsSeveralTapFilesByName(t *testing.T) {
+	alpha := tapBlock(0xFF, 1, 2, 3)
+	zeta := tapBlock(0xFF, 9, 8, 7)
 	archive := mustZip(t, map[string][]byte{
-		"side-a.tap": validTestTap(),
-		"side-b.tap": validTestTap(),
+		"zeta.tap":   zeta,
+		"Alpha.tap":  alpha,
+		"readme.txt": []byte("ignore me"),
 	})
 
-	if _, err := ExtractTapPayload(archive); err == nil || !strings.Contains(err.Error(), "2 TAP files") {
-		t.Fatalf("expected multiple TAP error, got %v", err)
+	payloads, err := ExtractTapPayloads(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(payloads) != 2 {
+		t.Fatalf("expected 2 TAP payloads, got %d", len(payloads))
+	}
+	if payloads[0].Name != "Alpha.tap" || payloads[1].Name != "zeta.tap" {
+		t.Fatalf("unexpected TAP order: %s, %s", payloads[0].Name, payloads[1].Name)
+	}
+	if !bytes.Equal(payloads[0].Data, alpha) || !bytes.Equal(payloads[1].Data, zeta) {
+		t.Fatal("sorted TAP payloads do not match archive members")
 	}
 }
 
-func TestExtractTapPayloadRejectsZipWithoutTap(t *testing.T) {
+func TestParseTapPayloadsEncodesSeveralTapFilesInOrder(t *testing.T) {
+	alpha := tapBlock(0xFF, 1, 2, 3)
+	zeta := tapBlock(0xFF, 9, 8, 7)
+	archive := mustZip(t, map[string][]byte{
+		"zeta.tap":  zeta,
+		"Alpha.tap": alpha,
+	})
+
+	payloads, err := ExtractTapPayloads(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	blocks, err := ParseTapPayloads(payloads, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blocks) != 2 {
+		t.Fatalf("unexpected combined block count: %d", len(blocks))
+	}
+	if !bytes.Equal(*blocks[0].Data, []byte{0xFF, 1, 2, 3}) {
+		t.Fatalf("first encoded TAP is not Alpha.tap: %v", *blocks[0].Data)
+	}
+	if !bytes.Equal(*blocks[1].Data, []byte{0xFF, 9, 8, 7}) {
+		t.Fatalf("second encoded TAP is not zeta.tap: %v", *blocks[1].Data)
+	}
+
+	wavData, err := PrepareWav(blocks, false, 0, false, 22050, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(wavData) == 0 {
+		t.Fatal("expected generated sound data from several TAP files")
+	}
+}
+
+func TestExtractTapPayloadsRejectsZipWithoutTap(t *testing.T) {
 	archive := mustZip(t, map[string][]byte{
 		"readme.txt": []byte("no tape here"),
 		"cover.scr":  []byte("screen"),
 	})
 
-	if _, err := ExtractTapPayload(archive); err == nil {
+	if _, err := ExtractTapPayloads(archive); err == nil {
 		t.Fatal("expected error for ZIP without TAP file")
 	}
 }
 
-func TestExtractTapPayloadRejectsCorruptZip(t *testing.T) {
-	if _, err := ExtractTapPayload([]byte{'P', 'K', 3, 4, 'b', 'a', 'd'}); err == nil {
+func TestExtractTapPayloadsRejectsCorruptZip(t *testing.T) {
+	if _, err := ExtractTapPayloads([]byte{'P', 'K', 3, 4, 'b', 'a', 'd'}); err == nil {
 		t.Fatal("expected error for corrupt ZIP archive")
 	}
 }

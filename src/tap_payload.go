@@ -6,19 +6,25 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"sort"
 	"strings"
 )
 
 const maxTapPayloadBytes = 16 << 20
 
-func ExtractTapPayload(data []byte) ([]byte, error) {
+type TapPayload struct {
+	Name string
+	Data []byte
+}
+
+func ExtractTapPayloads(data []byte) ([]TapPayload, error) {
 	if len(data) == 0 {
 		return nil, fmt.Errorf("TAP data is empty")
 	}
 	if !isZipArchive(data) {
-		return data, nil
+		return []TapPayload{{Data: data}}, nil
 	}
-	return extractTapFromZip(data)
+	return extractTapsFromZip(data)
 }
 
 func isZipArchive(data []byte) bool {
@@ -31,7 +37,7 @@ func isZipArchive(data []byte) bool {
 			(data[2] == 7 && data[3] == 8))
 }
 
-func extractTapFromZip(data []byte) ([]byte, error) {
+func extractTapsFromZip(data []byte) ([]TapPayload, error) {
 	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, fmt.Errorf("cannot read ZIP archive: %w", err)
@@ -50,15 +56,41 @@ func extractTapFromZip(data []byte) ([]byte, error) {
 	}
 
 	switch {
-	case len(tapFiles) == 1:
-		return readZipFile(tapFiles[0])
-	case len(tapFiles) > 1:
-		return nil, fmt.Errorf("ZIP archive contains %d TAP files, expected one", len(tapFiles))
+	case len(tapFiles) > 0:
+		sortTapFiles(tapFiles)
+		return readTapPayloads(tapFiles)
 	case len(regularFiles) == 1:
-		return readZipFile(regularFiles[0])
+		return readTapPayloads(regularFiles)
 	default:
 		return nil, fmt.Errorf("ZIP archive does not contain a TAP file")
 	}
+}
+
+func sortTapFiles(files []*zip.File) {
+	sort.SliceStable(files, func(i, j int) bool {
+		left := zipTapSortKey(files[i].Name)
+		right := zipTapSortKey(files[j].Name)
+		if left == right {
+			return files[i].Name < files[j].Name
+		}
+		return left < right
+	})
+}
+
+func zipTapSortKey(name string) string {
+	return strings.ToLower(strings.ReplaceAll(name, "\\", "/"))
+}
+
+func readTapPayloads(files []*zip.File) ([]TapPayload, error) {
+	payloads := make([]TapPayload, 0, len(files))
+	for _, file := range files {
+		payload, err := readZipFile(file)
+		if err != nil {
+			return nil, err
+		}
+		payloads = append(payloads, TapPayload{Name: file.Name, Data: payload})
+	}
+	return payloads, nil
 }
 
 func isIgnorableZipEntry(name string) bool {
